@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { readSummary } from "../server/costStore.ts";
+import { readSummary } from "../server/costStore.js";
 
 interface ApiRequest {
   method?: string;

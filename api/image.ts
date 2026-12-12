@@ -1,5 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
-import { getDailyLimitPln, getTodayCostPln, recordCost } from "../server/costStore.ts";
+import { getDailyLimitPln, getTodayCostPln, recordCost } from "../server/costStore.js";
 
 interface ApiRequest {
   method?: string;

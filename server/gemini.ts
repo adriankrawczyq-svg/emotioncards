@@ -1,5 +1,5 @@
 import { GoogleGenAI, Type } from "@google/genai";
-import { recordCostLog } from "./costLogger.ts";
+import { recordCostLog } from "./costLogger.js";
 
 export interface CardPromptInput {
   name: string;

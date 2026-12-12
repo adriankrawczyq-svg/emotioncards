@@ -1,4 +1,4 @@
-import { recordEvent } from "../../server/costStore.ts";
+import { recordEvent } from "../../server/costStore.js";
 
 interface ApiRequest {
   method?: string;

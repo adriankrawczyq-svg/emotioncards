@@ -11,7 +11,7 @@ import {
   recordActivityEvent,
   recordCostLog,
   RecordCostInput,
-} from "./costLogger.ts";
+} from "./costLogger.js";
 
 export type { ActivityEventType, CostLogEntry, CostLogSummary, RecordCostInput };
 export { getDailyLimitPln, getPolandDateString, getUsdToPlnRate };
