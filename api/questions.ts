@@ -57,7 +57,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     });
 
     const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
+      model: "gemini-3.5-flash",
       contents: `Jesteś doświadczonym terapeutą pracującym z kartami metaforycznymi. Twoim zadaniem jest wygenerowanie 4 konkretnych i głębokich pytań dla osoby, która właśnie wylosowała kartę: "${name}". 
       Metafora wizualna tej karty to: ${description}.
       
@@ -74,7 +74,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           type: Type.ARRAY,
           items: { type: Type.STRING },
         },
-        maxOutputTokens: 1024,
+        maxOutputTokens: 2048,
       },
     });
 
