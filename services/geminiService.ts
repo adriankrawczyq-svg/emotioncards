@@ -1,5 +1,3 @@
-
-import { GoogleGenAI, Type } from "@google/genai";
 import { EmotionCard } from "../types";
 
 export interface GenerationResult<T> {
@@ -9,65 +7,67 @@ export interface GenerationResult<T> {
 
 export const generateQuestionsForCard = async (card: EmotionCard): Promise<GenerationResult<string[]>> => {
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-    const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
-      contents: `Jesteś doświadczonym terapeutą pracującym z kartami metaforycznymi. Twoim zadaniem jest wygenerowanie 4 konkretnych i głębokich pytań dla osoby, która właśnie wylosowała kartę: "${card.name}". 
-      Metafora wizualna tej karty to: ${card.description}.
-      
-      Struktura pytań MUSI odpowiadać tym czterem etapom:
-      1. Pierwsze poruszenie (skup się na tym, co pojawia się jako pierwsze: obraz, słowo, spontaniczna reakcja bez analizowania).
-      2. Związek z Twoim „teraz” (skup się na obecnej sytuacji życiowej, relacjach, pracy lub zmianie znaczenia tego symbolu w czasie).
-      3. Mechanizm pod spodem (skup się na sposobie działania, napięciu między siłami lub tym, co się dzieje, gdy ta emocja jest ignorowana).
-      4. Integracja – najważniejsze pytanie (skup się na jednym małym, konkretnym kroku 'na teraz', który pozwoli temu przesłaniu zadziałać).
-
-      Zwróć TYLKO tablicę 4 stringów w formacie JSON, gdzie każdy string zawiera nagłówek etapu i samo pytanie.`,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING }
-        }
-      }
+    const response = await fetch("/api/questions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        name: card.name,
+        description: card.description,
+      }),
     });
 
-    const text = response.text;
-    if (text) {
-      return { data: JSON.parse(text.trim()) };
+    const payload = (await response.json().catch(() => null)) as
+      | { questions?: string[]; error?: string }
+      | null;
+
+    if (!response.ok || !Array.isArray(payload?.questions)) {
+      return {
+        data: null,
+        error: payload?.error || "Nie udało się pobrać pytań. Sprawdź połączenie lub klucz API.",
+      };
     }
-    return { data: null, error: "Model zwrócił pustą odpowiedź." };
-  } catch (error: any) {
+
+    return { data: payload.questions };
+  } catch (error: unknown) {
     console.error("Gemini Questions Error:", error);
-    return { 
-      data: null, 
-      error: "Nie udało się pobrać pytań. Sprawdź połączenie lub klucz API."
+    return {
+      data: null,
+      error: "Nie udało się pobrać pytań. Sprawdź połączenie lub klucz API.",
     };
   }
 };
 
 export const generateImageForCard = async (card: EmotionCard): Promise<GenerationResult<string>> => {
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash-image',
-      contents: { 
-        parts: [{ text: `High-quality watercolor masterpiece, ethereal and mystical style. Visual metaphor: ${card.description}. Soft textures, dreamlike lighting, psychological depth. NO TEXT.` }] 
+    const response = await fetch("/api/image", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
       },
+      body: JSON.stringify({
+        description: card.description,
+      }),
     });
 
-    if (response.candidates && response.candidates[0].content.parts) {
-      for (const part of response.candidates[0].content.parts) {
-        if (part.inlineData) {
-          return { data: `data:image/png;base64,${part.inlineData.data}` };
-        }
-      }
+    const payload = (await response.json().catch(() => null)) as
+      | { image?: string; error?: string }
+      | null;
+
+    if (!response.ok || typeof payload?.image !== "string" || !payload.image) {
+      return {
+        data: null,
+        error: payload?.error || "Błąd generowania obrazu. Spróbuj ponownie za chwilę.",
+      };
     }
-    return { data: null, error: "Model nie wygenerował obrazu." };
-  } catch (error: any) {
+
+    return { data: payload.image };
+  } catch (error: unknown) {
     console.error("Gemini Image Error:", error);
-    return { 
-      data: null, 
-      error: "Błąd generowania obrazu. Spróbuj ponownie za chwilę."
+    return {
+      data: null,
+      error: "Błąd generowania obrazu. Spróbuj ponownie za chwilę.",
     };
   }
 };

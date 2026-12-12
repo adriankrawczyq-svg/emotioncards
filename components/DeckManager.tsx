@@ -188,6 +188,7 @@ export const DeckManager: React.FC<DeckManagerProps> = ({
                           
                           <input 
                              type="text" 
+                             maxLength={80}
                              placeholder="Nazwa emocji"
                              value={card.name || ''}
                              onChange={(e) => handleCardChange(idx, 'name', e.target.value)}
@@ -195,6 +196,7 @@ export const DeckManager: React.FC<DeckManagerProps> = ({
                           />
                           <input 
                              type="text" 
+                             maxLength={600}
                              placeholder="Opis symbolu (np. wzburzone morze)"
                              value={card.description || ''}
                              onChange={(e) => handleCardChange(idx, 'description', e.target.value)}

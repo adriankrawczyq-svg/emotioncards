@@ -5,6 +5,7 @@ import { EmotionCard } from './types';
 import { generateQuestionsForCard, generateImageForCard, getFallbackQuestions } from './services/geminiService';
 import { CardDisplay } from './components/CardDisplay';
 import { QuestionList } from './components/QuestionList';
+import { CostLogModal } from './components/CostLogModal';
 import { Feather, Sparkles, RotateCcw, ArrowRight, Volume2, VolumeX, AlertTriangle, XCircle } from 'lucide-react';
 
 const BACKGROUND_MUSIC_URL = "https://cdn.pixabay.com/audio/2022/10/18/audio_31c2730e64.mp3";
@@ -19,7 +20,23 @@ const App: React.FC = () => {
   const [apiError, setApiError] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(false);
   const [volume, setVolume] = useState(0.1);
+  const [isCostLogOpen, setIsCostLogOpen] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    try {
+      if (!sessionStorage.getItem('pp_visit_logged')) {
+        sessionStorage.setItem('pp_visit_logged', '1');
+        fetch('/api/metrics/event', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'visit' }),
+        }).catch(() => {});
+      }
+    } catch {
+      // Ignore storage access issues
+    }
+  }, []);
 
   const toggleMute = () => {
     if (audioRef.current) {
@@ -49,6 +66,11 @@ const App: React.FC = () => {
             audioRef.current.play().catch(error => console.log("Audio autoplay prevented", error));
         }
     }
+    fetch('/api/metrics/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'start' }),
+    }).catch(() => {});
     setHasStarted(true);
     window.scrollTo(0, 0);
   };
@@ -140,6 +162,23 @@ const App: React.FC = () => {
 
       {!hasStarted ? (
         <div className="min-h-screen text-stone-200 font-sans flex items-center justify-center p-6 relative overflow-hidden">
+           <div aria-hidden="true" className="absolute top-4 left-4 z-20 w-5 h-5 flex items-center justify-center pointer-events-none">
+             <span className="w-1.5 h-1.5 rounded-full bg-stone-300/30" />
+           </div>
+           <div aria-hidden="true" className="absolute top-4 right-4 z-20 w-5 h-5 flex items-center justify-center pointer-events-none">
+             <span className="w-1.5 h-1.5 rounded-full bg-stone-300/30" />
+           </div>
+           <div aria-hidden="true" className="absolute bottom-4 left-4 z-20 w-5 h-5 flex items-center justify-center pointer-events-none">
+             <span className="w-1.5 h-1.5 rounded-full bg-stone-300/30" />
+           </div>
+           <button
+             type="button"
+             onClick={() => setIsCostLogOpen(true)}
+             aria-label="Rejestr"
+             className="absolute bottom-4 right-4 z-20 w-5 h-5 flex items-center justify-center rounded-full cursor-default focus:outline-none"
+           >
+             <span className="w-1.5 h-1.5 rounded-full bg-stone-300/30" />
+           </button>
            <div className="absolute top-0 right-0 -mr-20 -mt-20 w-96 h-96 bg-red-900/10 rounded-full blur-3xl"></div>
            <div className="absolute bottom-0 left-0 -ml-20 -mb-20 w-96 h-96 bg-amber-500/5 rounded-full blur-3xl"></div>
 
@@ -264,6 +303,8 @@ const App: React.FC = () => {
           </main>
         </div>
       )}
+
+      <CostLogModal isOpen={isCostLogOpen} onClose={() => setIsCostLogOpen(false)} />
     </div>
   );
 };
