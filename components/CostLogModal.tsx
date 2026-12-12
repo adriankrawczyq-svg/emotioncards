@@ -5,6 +5,7 @@ import {
   Download,
   Image as ImageIcon,
   Layers,
+  Lock,
   MessageSquareText,
   Receipt,
   RefreshCw,
@@ -12,6 +13,8 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+
+const ADMIN_PASSWORD_STORAGE_KEY = "costs_admin_password";
 
 interface TokenUsageSummary {
   promptTokens: number;
@@ -117,16 +120,51 @@ export const CostLogModal: React.FC<CostLogModalProps> = ({ isOpen, onClose }) =
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterMode>("all");
+  const [adminPassword, setAdminPassword] = useState<string>("");
+  const [passwordInput, setPasswordInput] = useState<string>("");
 
-  const fetchLogs = useCallback(async () => {
+  const fetchLogs = useCallback(async (passwordToUse: string) => {
+    const trimmed = passwordToUse.trim();
+    if (!trimmed) return;
+
     setIsLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/costs?limit=250");
-      const data = await response.json();
-      if (!response.ok) {
+      const response = await fetch("/api/costs?limit=250", {
+        headers: {
+          "x-admin-password": trimmed,
+        },
+      });
+      let data: { summary?: CostLogSummary; entries?: CostLogEntry[]; error?: string } | null = null;
+      try {
+        data = await response.json();
+      } catch {
+        data = null;
+      }
+
+      if (response.status === 401) {
+        try {
+          sessionStorage.removeItem(ADMIN_PASSWORD_STORAGE_KEY);
+        } catch {
+          // Ignore sessionStorage errors
+        }
+        setAdminPassword("");
+        setSummary(null);
+        setEntries([]);
+        setError("Złe hasło");
+        return;
+      }
+
+      if (!response.ok || !data?.summary) {
         throw new Error(data?.error || "Nie udało się pobrać logów kosztów.");
       }
+
+      try {
+        sessionStorage.setItem(ADMIN_PASSWORD_STORAGE_KEY, trimmed);
+      } catch {
+        // Ignore sessionStorage errors
+      }
+      setAdminPassword(trimmed);
       setSummary(data.summary);
       setEntries(Array.isArray(data.entries) ? data.entries : []);
     } catch (err: unknown) {
@@ -137,10 +175,42 @@ export const CostLogModal: React.FC<CostLogModalProps> = ({ isOpen, onClose }) =
   }, []);
 
   useEffect(() => {
-    if (isOpen) {
-      fetchLogs();
+    if (!isOpen) return;
+    let stored = "";
+    try {
+      stored = sessionStorage.getItem(ADMIN_PASSWORD_STORAGE_KEY) || "";
+    } catch {
+      stored = "";
+    }
+    if (stored) {
+      setAdminPassword(stored);
+      fetchLogs(stored);
+    } else {
+      setAdminPassword("");
+      setSummary(null);
+      setEntries([]);
+      setError(null);
     }
   }, [isOpen, fetchLogs]);
+
+  const handlePasswordSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordInput.trim() || isLoading) return;
+    fetchLogs(passwordInput);
+  };
+
+  const handleLock = () => {
+    try {
+      sessionStorage.removeItem(ADMIN_PASSWORD_STORAGE_KEY);
+    } catch {
+      // Ignore sessionStorage errors
+    }
+    setAdminPassword("");
+    setPasswordInput("");
+    setSummary(null);
+    setEntries([]);
+    setError(null);
+  };
 
   const filteredEntries = useMemo(() => {
     if (filter === "all") return entries;
@@ -204,6 +274,7 @@ export const CostLogModal: React.FC<CostLogModalProps> = ({ isOpen, onClose }) =
   const isNearOrOverLimit = summary
     ? summary.todayCostPln >= summary.dailyLimitPln * 0.8
     : false;
+  const isAuthenticated = Boolean(adminPassword && summary);
 
   return (
     <div
@@ -230,23 +301,34 @@ export const CostLogModal: React.FC<CostLogModalProps> = ({ isOpen, onClose }) =
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={fetchLogs}
-              disabled={isLoading}
-              className="p-2 rounded-lg bg-[#1c2622] hover:bg-[#2a3832] border border-[#2a3832] text-stone-300 transition-colors disabled:opacity-50"
-              title="Odśwież logi"
-            >
-              <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
-            </button>
-            <button
-              onClick={handleExportCsv}
-              disabled={entries.length === 0}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1c2622] hover:bg-[#2a3832] border border-[#2a3832] text-xs font-medium text-stone-300 transition-colors disabled:opacity-40"
-              title="Pobierz plik CSV"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">CSV</span>
-            </button>
+            {isAuthenticated && (
+              <>
+                <button
+                  onClick={() => fetchLogs(adminPassword)}
+                  disabled={isLoading}
+                  className="p-2 rounded-lg bg-[#1c2622] hover:bg-[#2a3832] border border-[#2a3832] text-stone-300 transition-colors disabled:opacity-50"
+                  title="Odśwież logi"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
+                </button>
+                <button
+                  onClick={handleExportCsv}
+                  disabled={entries.length === 0}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1c2622] hover:bg-[#2a3832] border border-[#2a3832] text-xs font-medium text-stone-300 transition-colors disabled:opacity-40"
+                  title="Pobierz plik CSV"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">CSV</span>
+                </button>
+                <button
+                  onClick={handleLock}
+                  className="p-2 rounded-lg bg-[#1c2622] hover:bg-[#2a3832] border border-[#2a3832] text-stone-300 transition-colors"
+                  title="Zablokuj dostęp"
+                >
+                  <Lock className="w-4 h-4" />
+                </button>
+              </>
+            )}
             <button
               onClick={onClose}
               className="p-2 rounded-lg text-stone-400 hover:text-white hover:bg-[#1c2622] transition-colors"
@@ -265,7 +347,38 @@ export const CostLogModal: React.FC<CostLogModalProps> = ({ isOpen, onClose }) =
             </div>
           )}
 
-          {summary && (
+          {!isAuthenticated && (
+            <form
+              onSubmit={handlePasswordSubmit}
+              className="max-w-sm mx-auto my-8 bg-[#1c2622] border border-[#2a3832] rounded-2xl p-6 space-y-4"
+            >
+              <div className="flex items-center gap-2.5 text-stone-100">
+                <Lock className="w-5 h-5 text-amber-500" />
+                <h3 className="font-serif text-base font-semibold">Dostęp chroniony</h3>
+              </div>
+              <p className="text-xs text-stone-400 leading-relaxed">
+                Podaj hasło administratora, aby odczytać rejestr kosztów i statystyki wejść.
+              </p>
+              <input
+                type="password"
+                value={passwordInput}
+                onChange={(e) => setPasswordInput(e.target.value)}
+                placeholder="Hasło administratora"
+                autoFocus
+                className="w-full px-3.5 py-2.5 rounded-lg bg-[#0f1513] border border-[#2a3832] text-sm text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-500/70"
+              />
+              <button
+                type="submit"
+                disabled={isLoading || !passwordInput.trim()}
+                className="w-full py-2.5 px-4 rounded-lg bg-red-900 hover:bg-red-800 disabled:opacity-50 text-stone-100 text-sm font-medium transition-colors"
+              >
+                {isLoading ? "Sprawdzanie..." : "Odblokuj"}
+              </button>
+            </form>
+          )}
+
+          {isAuthenticated && summary && (
+            <>
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="bg-[#1c2622] border border-[#2a3832] rounded-xl p-4 space-y-2">
@@ -325,7 +438,7 @@ export const CostLogModal: React.FC<CostLogModalProps> = ({ isOpen, onClose }) =
                     {formatPln(summary.imageCostPln)}
                   </div>
                   <p className="text-[11px] text-stone-400">
-                    Wywołania: {summary.imageCallsCount} • gemini-3.1-flash-lite-image
+                    Wywołania: {summary.imageCallsCount} • gemini-2.5-flash-image
                   </p>
                 </div>
 
@@ -338,7 +451,7 @@ export const CostLogModal: React.FC<CostLogModalProps> = ({ isOpen, onClose }) =
                     {formatPln(summary.questionCostPln)}
                   </div>
                   <p className="text-[11px] text-stone-400">
-                    Wywołania: {summary.questionCallsCount} • gemini-4-hydrogen
+                    Wywołania: {summary.questionCallsCount} • gemini-3.5-flash
                   </p>
                 </div>
 
@@ -381,9 +494,8 @@ export const CostLogModal: React.FC<CostLogModalProps> = ({ isOpen, onClose }) =
                 </div>
               </div>
             </div>
-          )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               {(["all", "success", "error"] as FilterMode[]).map((mode) => (
                 <button
@@ -486,8 +598,10 @@ export const CostLogModal: React.FC<CostLogModalProps> = ({ isOpen, onClose }) =
           <p className="text-[11px] text-stone-500 leading-relaxed border-t border-[#2a3832] pt-4">
             Uwaga: rejestr obejmuje wyłącznie szacunkowe koszty wywołań modeli Gemini API (na podstawie
             metadanych tokenów z odpowiedzi serwera). Rzeczywista faktura w Google Cloud Billing może
-            różnić się o kurs waluty oraz ewentualne opłaty za infrastrukturę (np. Cloud Run).
+            różnić się o kurs waluty oraz ewentualne opłaty za infrastrukturę.
           </p>
+          </>
+          )}
         </div>
       </div>
     </div>

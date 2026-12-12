@@ -75,7 +75,7 @@ const LOG_DIR = path.resolve(process.cwd(), "logs");
 const LOG_FILE = path.join(LOG_DIR, "cost-log.jsonl");
 const ACTIVITY_LOG_FILE = path.join(LOG_DIR, "activity-log.jsonl");
 const DEFAULT_USD_TO_PLN = 4.05;
-const DEFAULT_DAILY_LIMIT_PLN = 5;
+const DEFAULT_DAILY_LIMIT_PLN = 10;
 
 let writeQueue: Promise<void> = Promise.resolve();
 
@@ -133,27 +133,27 @@ export function calculateCostFromUsage(
   let costUsd = 0;
 
   if (operation === "image" || model.includes("image")) {
-    // gemini-3.1-flash-lite-image: $0.25 / 1M input, $1.50 / 1M text+thinking output, $30.00 / 1M image output
+    // gemini-2.5-flash-image: $0.30 / 1M input, $2.50 / 1M text output, $30.00 / 1M image output
     if (imageOutputTokens === 0 && candidatesTokens > 0) {
       imageOutputTokens = candidatesTokens;
     }
     const textOutputTokens = Math.max(0, candidatesTokens - imageOutputTokens) + thinkingTokens;
     costUsd =
-      (promptTokens / 1_000_000) * 0.25 +
-      (textOutputTokens / 1_000_000) * 1.5 +
+      (promptTokens / 1_000_000) * 0.3 +
+      (textOutputTokens / 1_000_000) * 2.5 +
       (imageOutputTokens / 1_000_000) * 30.0;
 
-    // Fallback when usageMetadata is missing on a successful image response (standard 1K image = 1120 tokens)
+    // Fallback when usageMetadata is missing on a successful image response (assume 1290 image output tokens)
     if (costUsd === 0) {
-      imageOutputTokens = 1120;
-      costUsd = (1120 / 1_000_000) * 30.0;
+      imageOutputTokens = 1290;
+      costUsd = (1290 / 1_000_000) * 30.0;
     }
   } else {
-    // gemini-4-hydrogen: $1.50 / 1M input, $7.50 / 1M output (text + thinking)
+    // gemini-3.5-flash: $1.50 / 1M input, $9.00 / 1M output (output includes thinking tokens)
     const billableOutputTokens = candidatesTokens + thinkingTokens;
     costUsd =
       (promptTokens / 1_000_000) * 1.5 +
-      (billableOutputTokens / 1_000_000) * 7.5;
+      (billableOutputTokens / 1_000_000) * 9.0;
   }
 
   const roundedUsd = Number(costUsd.toFixed(6));
@@ -172,7 +172,7 @@ export function calculateCostFromUsage(
   };
 }
 
-export async function recordCostLog(input: {
+export interface RecordCostInput {
   operation: CostOperation;
   model: string;
   cardName: string;
@@ -180,7 +180,9 @@ export async function recordCostLog(input: {
   httpStatus: number;
   usage?: RawUsageMetadata | null;
   errorMessage?: string;
-}): Promise<CostLogEntry> {
+}
+
+export function buildCostLogEntry(input: RecordCostInput): CostLogEntry {
   const now = new Date();
   const computed =
     input.status === "success"
@@ -197,7 +199,7 @@ export async function recordCostLog(input: {
           costPln: 0,
         };
 
-  const entry: CostLogEntry = {
+  return {
     id: `${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`,
     timestamp: now.toISOString(),
     datePl: getPolandDateString(now),
@@ -211,6 +213,10 @@ export async function recordCostLog(input: {
     costPln: computed.costPln,
     ...(input.errorMessage ? { errorMessage: input.errorMessage.slice(0, 500) } : {}),
   };
+}
+
+export async function recordCostLog(input: RecordCostInput): Promise<CostLogEntry> {
+  const entry = buildCostLogEntry(input);
 
   const line = `${JSON.stringify(entry)}\n`;
   writeQueue = writeQueue

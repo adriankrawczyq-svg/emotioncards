@@ -47,6 +47,7 @@ export const generateImageForCard = async (card: EmotionCard): Promise<Generatio
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
+        name: card.name,
         description: card.description,
       }),
     });

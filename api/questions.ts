@@ -1,4 +1,5 @@
 import { GoogleGenAI, Type } from "@google/genai";
+import { getDailyLimitPln, getTodayCostPln, recordCost } from "../server/costStore.ts";
 
 interface ApiRequest {
   method?: string;
@@ -21,6 +22,11 @@ function parseBody(rawBody: unknown): Record<string, unknown> | null {
     }
   }
   return typeof rawBody === "object" ? (rawBody as Record<string, unknown>) : null;
+}
+
+function sanitizeErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? "Unknown error");
+  return raw.replace(/AIza[0-9A-Za-z_-]+/g, "[REDACTED]").slice(0, 500);
 }
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -46,6 +52,17 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return;
   }
 
+  const dailyLimitPln = getDailyLimitPln();
+  const todayCostPln = await getTodayCostPln();
+  if (todayCostPln >= dailyLimitPln) {
+    res.status(429).json({
+      error: `Osiągnięto dzienny limit kosztów (${dailyLimitPln.toFixed(2).replace(".", ",")} zł). Spróbuj ponownie jutro.`,
+    });
+    return;
+  }
+
+  const model = "gemini-3.5-flash";
+
   try {
     const ai = new GoogleGenAI({
       apiKey,
@@ -57,7 +74,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     });
 
     const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
+      model,
       contents: `Jesteś doświadczonym terapeutą pracującym z kartami metaforycznymi. Twoim zadaniem jest wygenerowanie 4 konkretnych i głębokich pytań dla osoby, która właśnie wylosowała kartę: "${name}". 
       Metafora wizualna tej karty to: ${description}.
       
@@ -80,19 +97,56 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     const text = response.text?.trim();
     if (!text) {
+      await recordCost({
+        operation: "questions",
+        model,
+        cardName: name,
+        status: "error",
+        httpStatus: 502,
+        errorMessage: "Model zwrócił pustą odpowiedź.",
+      });
       res.status(502).json({ error: "Model zwrócił pustą odpowiedź." });
       return;
     }
 
     const questions = JSON.parse(text);
     if (!Array.isArray(questions) || questions.some((item) => typeof item !== "string")) {
+      await recordCost({
+        operation: "questions",
+        model,
+        cardName: name,
+        status: "error",
+        httpStatus: 502,
+        errorMessage: "Model zwrócił nieprawidłowy format pytań.",
+      });
       res.status(502).json({ error: "Model zwrócił nieprawidłowy format pytań." });
       return;
     }
 
+    await recordCost({
+      operation: "questions",
+      model,
+      cardName: name,
+      status: "success",
+      httpStatus: 200,
+      usage: response.usageMetadata,
+    });
+
     res.status(200).json({ questions });
   } catch (error: unknown) {
     console.error("Gemini Questions Error:", error);
+    const errStatus =
+      typeof (error as { status?: number })?.status === "number"
+        ? (error as { status: number }).status
+        : 500;
+    await recordCost({
+      operation: "questions",
+      model,
+      cardName: name,
+      status: "error",
+      httpStatus: errStatus,
+      errorMessage: sanitizeErrorMessage(error),
+    });
     res.status(500).json({
       error: "Nie udało się pobrać pytań. Sprawdź połączenie lub klucz API.",
     });
